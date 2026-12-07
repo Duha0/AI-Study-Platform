@@ -15,6 +15,7 @@ from app.schemas.schemas import (
 )
 from app.services.ai import provider
 from app.services.ai import service as ai_service
+from app.services.usage import check_and_increment_ai_usage
 from app.services.progress import record_quiz_attempt
 
 router = APIRouter(prefix="/api", tags=["quizzes"])
@@ -69,6 +70,7 @@ def generate_quiz(
     if existing is not None and not regenerate:
         return _quiz_to_out(existing, _latest_attempt(db, existing.id, current_user.id))
 
+    check_and_increment_ai_usage(db, current_user.id)
     try:
         quiz = ai_service.generate_quiz(db, material, language=language)
     except provider.AIServiceError as exc:

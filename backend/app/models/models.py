@@ -10,11 +10,12 @@ Every user-owned row carries a user_id FK so ownership checks can be
 enforced at the query level, never just by trusting a client-provided id.
 """
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     Enum,
     Float,
@@ -194,6 +195,45 @@ class Flashcard(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     material: Mapped[Material] = relationship(back_populates="flashcards")
+
+
+class AiUsage(Base):
+    """Per-user daily AI generation attempt counter (UTC day)."""
+
+    __tablename__ = "ai_usage"
+    __table_args__ = (UniqueConstraint("user_id", "usage_date", name="uq_ai_usage_user_date"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    usage_date: Mapped["date"] = mapped_column(Date, index=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class DeletionManifest(Base):
+    """Track B2 object deletion status for account deletion cleanup.
+
+    The user_id FK uses SET NULL so manifest rows survive user deletion,
+    enabling retry of failed B2 cleanup after the account is gone.
+    """
+
+    __tablename__ = "deletion_manifest"
+    __table_args__ = (
+        UniqueConstraint("user_id", "stored_name", name="uq_deletion_manifest_user_file"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    deleted_email: Mapped[str | None] = mapped_column(String(255), index=True, nullable=True)
+    stored_name: Mapped[str] = mapped_column(String(512), index=True)
+    status: Mapped[str] = mapped_column(String(32), default="pending")  # pending | deleted | failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class MaterialProgress(Base):

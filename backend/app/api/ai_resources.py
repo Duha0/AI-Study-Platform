@@ -10,6 +10,7 @@ from app.models.models import Flashcard, Summary, User
 from app.schemas.schemas import FlashcardOut, SummaryOut
 from app.services.ai import provider
 from app.services.ai import service as ai_service
+from app.services.usage import check_and_increment_ai_usage, PDF_USER_LIMIT, MAX_PDF_BYTES
 
 router = APIRouter(prefix="/api/materials", tags=["ai-resources"])
 
@@ -53,6 +54,7 @@ def generate_summary(
     if existing is not None and not regenerate:
         return existing
 
+    check_and_increment_ai_usage(db, current_user.id)
     try:
         summary = ai_service.generate_summary(db, material, language=language)
     except provider.AIServiceError as exc:
@@ -95,6 +97,7 @@ def generate_flashcards(
     if existing and not regenerate:
         return existing
 
+    check_and_increment_ai_usage(db, current_user.id)
     try:
         cards = ai_service.generate_flashcards(db, material, language=language)
     except provider.AIServiceError as exc:

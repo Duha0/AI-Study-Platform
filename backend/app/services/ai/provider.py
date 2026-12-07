@@ -12,6 +12,8 @@ with a user-actionable message on every failure mode:
 """
 
 import json
+import logging
+import time
 from typing import Any
 
 import httpx
@@ -19,6 +21,7 @@ import httpx
 from app.core.config import get_settings
 
 settings = get_settings()
+logger = logging.getLogger("studyai")
 
 
 class AIServiceError(Exception):
@@ -100,13 +103,17 @@ def generate_json(system_prompt: str, user_prompt: str) -> dict[str, Any]:
         }
 
     try:
+        request_start = time.monotonic()
         response = httpx.post(url, headers=headers, json=payload, timeout=90.0)
+        request_ms = (time.monotonic() - request_start) * 1000.0
+        logger.info("ai_provider_request_ms=%.1f model=%s", request_ms, model)
     except httpx.HTTPError as exc:
         raise AIServiceError(f"Could not reach the AI provider: {exc}") from exc
 
     if response.status_code != 200:
         raise AIServiceError(f"AI provider error ({response.status_code})")
 
+    parse_start = time.monotonic()
     try:
         body = response.json()
     except ValueError as exc:
@@ -123,4 +130,7 @@ def generate_json(system_prompt: str, user_prompt: str) -> dict[str, Any]:
         except (KeyError, IndexError, TypeError) as exc:
             raise AIServiceError("AI provider returned an unexpected response shape.") from exc
 
-    return _extract_json(content)
+    result = _extract_json(content)
+    parse_ms = (time.monotonic() - parse_start) * 1000.0
+    logger.info("ai_provider_parse_ms=%.1f model=%s", parse_ms, model)
+    return result

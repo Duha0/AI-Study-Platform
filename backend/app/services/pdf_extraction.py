@@ -10,8 +10,12 @@ can be inserted later without touching callers.
 """
 
 import io
+import logging
+import time
 
 from pypdf import PdfReader
+
+logger = logging.getLogger("studyai")
 
 
 class ExtractionError(Exception):
@@ -32,25 +36,32 @@ def extract_pdf_text(content: bytes) -> str:
     Raises ExtractionError for unreadable PDFs and EmptyExtractionError when
     the PDF has no text layer.
     """
-    if not content or not content.lstrip().startswith(b"%PDF"):
-        raise ExtractionError("Not a valid PDF file.")
-
+    start = time.monotonic()
     try:
-        reader = PdfReader(io.BytesIO(content))
-        page_texts = []
-        for page in reader.pages:
-            page_texts.append(page.extract_text() or "")
-    except Exception as exc:  # pypdf raises various internal errors
-        raise ExtractionError(f"Failed to read PDF: {exc}") from exc
+        if not content or not content.lstrip().startswith(b"%PDF"):
+            raise ExtractionError("Not a valid PDF file.")
 
-    text = "\n\n".join(t for t in page_texts if t and t.strip())
-    text = _clean_text(text)
+        try:
+            reader = PdfReader(io.BytesIO(content))
+            page_texts = []
+            for page in reader.pages:
+                page_texts.append(page.extract_text() or "")
+        except Exception as exc:  # pypdf raises various internal errors
+            raise ExtractionError(f"Failed to read PDF: {exc}") from exc
 
-    if not text.strip():
-        raise EmptyExtractionError(
-            "No text layer found. This PDF is likely scanned or image-only."
-        )
-    return text[:MAX_CHARS]
+        text = "\n\n".join(t for t in page_texts if t and t.strip())
+        text = _clean_text(text)
+
+        if not text.strip():
+            raise EmptyExtractionError(
+                "No text layer found. This PDF is likely scanned or image-only."
+            )
+        result = text[:MAX_CHARS]
+        logger.info("pdf_extraction_ms=%.1f success=true bytes=%d", (time.monotonic() - start) * 1000.0, len(content))
+        return result
+    except Exception as exc:  # noqa: BLE001
+        logger.info("pdf_extraction_ms=%.1f success=false", (time.monotonic() - start) * 1000.0)
+        raise
 
 
 def _clean_text(text: str) -> str:

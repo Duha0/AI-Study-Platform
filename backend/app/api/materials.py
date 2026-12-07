@@ -1,6 +1,7 @@
 """Material endpoints: upload (with text extraction), detail, delete, start."""
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,6 +13,7 @@ from app.schemas.schemas import MaterialDetail, MaterialOut, UploadResponse
 from app.services.storage import storage as get_storage
 from app.services.pdf_extraction import EmptyExtractionError, ExtractionError, extract_pdf_text
 from app.services.progress import mark_started
+from app.services.usage import MAX_PDF_BYTES, PDF_USER_LIMIT
 
 settings = get_settings()
 
@@ -57,9 +59,17 @@ async def upload_material(
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="The selected file is empty.")
-    if len(content) > settings.max_upload_bytes:
-        limit_mb = settings.max_upload_bytes // (1024 * 1024)
+    if len(content) > MAX_PDF_BYTES:
+        limit_mb = MAX_PDF_BYTES // (1024 * 1024)
         raise HTTPException(status_code=413, detail=f"File is too large. Maximum is {limit_mb} MB.")
+
+    # Enforce per-user PDF count limit.
+    from sqlalchemy import select, func
+    from app.models.models import Material
+
+    count = db.scalar(select(func.count()).select_from(Material).where(Material.user_id == current_user.id))
+    if count is not None and count >= PDF_USER_LIMIT:
+        raise HTTPException(status_code=409, detail="Maximum of 3 PDF materials per user reached.")
 
     stored_name = get_storage().save_pdf(content)
     material = Material(
@@ -105,6 +115,19 @@ def delete_material(
     db.commit()
 
 
+@router.get("/{material_id}/download")
+def download_material(
+    material_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    material = get_owned_material(db, current_user, material_id)
+    try:
+        content = get_storage().read_pdf(material.stored_name)
+    except Exception:
+        raise HTTPException(status_code=404, detail="File not found.")
+    return Response(content=content, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{material.filename}"'})
 @router.post("/{material_id}/start", response_model=MaterialOut)
 def start_material(
     material_id: int,

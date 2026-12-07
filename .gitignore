@@ -52,3 +52,4 @@ backend/.env.*.kilo/
 ai_res.txt
 
 .kilo/
+.vercel

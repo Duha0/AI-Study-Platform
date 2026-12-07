@@ -19,7 +19,7 @@ def upgrade() -> None:
         'deletion_manifest',
         sa.Column('id', sa.Integer(), primary_key=True),
         sa.Column('user_id', sa.Integer(), sa.ForeignKey('users.id', ondelete='SET NULL'), nullable=True),
-        sa.Column('deleted_email', sa.String(255), nullable=True, index=True),
+        sa.Column('deleted_email', sa.String(255), nullable=True),
         sa.Column('stored_name', sa.String(512), nullable=False),
         sa.Column('status', sa.String(32), nullable=False, server_default='pending'),
         sa.Column('attempts', sa.Integer(), nullable=False, server_default='0'),
